@@ -1,6 +1,8 @@
 import { and, eq, inArray, isNull } from "drizzle-orm";
-import { Clock, Data, Effect } from "effect";
+import { Clock, Data, Effect, Result } from "effect";
 import { type PropertyManagementId } from "~/data/propertyManagements/configs";
+import { type PropertyManagement } from "~/data/schemas";
+import { Http } from "~/lib/http";
 import { flat, flatUrlJob } from "~/server/db/schema";
 import { query } from "~/server/db/service";
 import { scraperFor } from "./services";
@@ -31,20 +33,117 @@ export class ListingsError extends Data.TaggedError("ListingsError")<{
   message: string;
 }> {}
 
-/** Minimum active flats before a 0-URL scrape is treated as a site/parser anomaly. */
-const EMPTY_SYNC_ABORT_THRESHOLD = 3;
+/** Minimum active flats before a 0-URL scrape triggers fluke verification. */
+export const EMPTY_SYNC_ABORT_THRESHOLD = 3;
+
+/**
+ * Maximum active flats that may be auto-deleted on a 0-URL scrape even when
+ * all sampled flats return 404/410 (protects against URL-scheme migrations on
+ * large inventories).
+ */
+export const EMPTY_SYNC_MAX_AUTO_DELETE = 15;
+
+/** Number of random active flats probed when a listing page returns 0 URLs. */
+export const EMPTY_SYNC_PROBE_SAMPLE_SIZE = 3;
+
+export type ProbeOutcome = "live" | "gone" | "invalid" | "error";
+
+export type EmptyProbeSummary = {
+  sampled: number;
+  live: number;
+  gone: number;
+  invalid: number;
+  error: number;
+};
 
 export class EmptyListingsAnomalyError extends Data.TaggedError(
   "EmptyListingsAnomalyError",
 )<{
   propertyManagementId: string;
   existingActiveFlats: number;
+  probe: EmptyProbeSummary;
   message: string;
 }> {}
 
-const listUrls = (propertyManagementId: PropertyManagementId) =>
+function sampleUpTo<T>(items: readonly T[], limit: number): T[] {
+  const copy = [...items];
+  const count = Math.min(copy.length, limit);
+  for (let i = 0; i < count; i++) {
+    const j = i + Math.floor(Math.random() * (copy.length - i));
+    const tmp = copy[i]!;
+    copy[i] = copy[j]!;
+    copy[j] = tmp;
+  }
+  return copy.slice(0, count);
+}
+
+function formatProbeSummary(probe: EmptyProbeSummary): string {
+  const parts: string[] = [];
+  if (probe.live > 0) parts.push(`${probe.live}/${probe.sampled} still live`);
+  if (probe.gone > 0)
+    parts.push(`${probe.gone}/${probe.sampled} returned 404/410`);
+  if (probe.invalid > 0)
+    parts.push(`${probe.invalid}/${probe.sampled} unparseable`);
+  if (probe.error > 0)
+    parts.push(`${probe.error}/${probe.sampled} fetch errors`);
+  return parts.join(", ") || "0 sampled";
+}
+
+const probeActiveFlat = (scraper: PropertyManagement, url: string) =>
   Effect.gen(function* () {
-    const scraper = yield* scraperFor(propertyManagementId);
+    const http = yield* Http;
+    const result = yield* Effect.result(
+      http.text({ url, ...scraper.getFetchOptions?.() }),
+    );
+
+    if (Result.isFailure(result)) {
+      const err = result.failure;
+      if (
+        err.reason === "status" &&
+        (err.status === 404 || err.status === 410)
+      ) {
+        return "gone" satisfies ProbeOutcome;
+      }
+      return "error" satisfies ProbeOutcome;
+    }
+
+    try {
+      const parsed = scraper.extractDataFromHtml(result.success, url);
+      return parsed.title?.trim()
+        ? ("live" satisfies ProbeOutcome)
+        : ("invalid" satisfies ProbeOutcome);
+    } catch {
+      return "invalid" satisfies ProbeOutcome;
+    }
+  });
+
+const probeActiveFlats = (
+  scraper: PropertyManagement,
+  activeUrls: readonly string[],
+) =>
+  Effect.gen(function* () {
+    const sample = sampleUpTo(activeUrls, EMPTY_SYNC_PROBE_SAMPLE_SIZE);
+    const summary: EmptyProbeSummary = {
+      sampled: sample.length,
+      live: 0,
+      gone: 0,
+      invalid: 0,
+      error: 0,
+    };
+
+    for (const url of sample) {
+      const outcome = yield* probeActiveFlat(scraper, url);
+      summary[outcome]++;
+    }
+
+    return summary;
+  });
+
+const listUrls = (
+  propertyManagementId: PropertyManagementId,
+  scraper: PropertyManagement,
+) =>
+  Effect.gen(function* () {
     const urls = yield* Effect.tryPromise({
       try: () => scraper.extractUrls(),
       catch: (cause) =>
@@ -60,12 +159,63 @@ const listUrls = (propertyManagementId: PropertyManagementId) =>
 /**
  * Brings the DB in line with a company's current listing page: queues jobs for
  * new urls, soft-deletes flats no longer listed, refreshes `lastSeen` of the
- * rest. Nothing is written when listing fails or returns 0 URLs against an
- * active inventory (protects against CAPTCHA/maintenance pages wiping flats).
+ * rest. When listing returns 0 URLs against 3+ active flats, up to 3 random
+ * active flats are probed: deletion only proceeds if all sampled flats return
+ * 404/410 and total active flats are within the auto-delete safety cap.
  */
 export const syncListings = (propertyManagementId: PropertyManagementId) =>
   Effect.gen(function* () {
-    const urls = yield* listUrls(propertyManagementId);
+    const scraper = yield* scraperFor(propertyManagementId);
+    const urls = yield* listUrls(propertyManagementId, scraper);
+
+    // When a listing scrape returns 0 URLs against an active inventory, probe
+    // up to 3 random active flats outside the write transaction to tell a
+    // genuinely empty provider (all 404/410) apart from a broken scraper or
+    // maintenance/WAF fluke.
+    let verifiedEmpty = false;
+    if (urls.length === 0) {
+      const activeBefore = yield* query("check active flats", async (db) =>
+        db
+          .select({ id: flat.id, url: flat.url })
+          .from(flat)
+          .where(
+            and(
+              eq(flat.propertyManagementId, propertyManagementId),
+              isNull(flat.deleted),
+            ),
+          )
+          .all(),
+      );
+
+      if (activeBefore.length >= EMPTY_SYNC_ABORT_THRESHOLD) {
+        const probe = yield* probeActiveFlats(
+          scraper,
+          activeBefore.map((f) => f.url),
+        );
+        const allConfirmedGone =
+          probe.sampled > 0 && probe.gone === probe.sampled;
+        const withinCap = activeBefore.length <= EMPTY_SYNC_MAX_AUTO_DELETE;
+
+        if (allConfirmedGone && withinCap) {
+          verifiedEmpty = true;
+          yield* Effect.logWarning(
+            `0 URLs returned for ${propertyManagementId}; ${probe.gone}/${probe.sampled} sampled active flats returned 404/410, proceeding to soft-delete ${activeBefore.length} flat(s)`,
+          );
+        } else {
+          const capNote =
+            allConfirmedGone && !withinCap
+              ? `, exceeds auto-delete cap of ${EMPTY_SYNC_MAX_AUTO_DELETE}`
+              : "";
+          return yield* new EmptyListingsAnomalyError({
+            propertyManagementId,
+            existingActiveFlats: activeBefore.length,
+            probe,
+            message: `Refusing to delete ${activeBefore.length} active ${propertyManagementId} flats after 0 URLs were returned (probe: ${formatProbeSummary(probe)}${capNote})`,
+          });
+        }
+      }
+    }
+
     const now = new Date(yield* Clock.currentTimeMillis);
 
     const outcome = yield* query("sync listings", async (db) =>
@@ -84,7 +234,8 @@ export const syncListings = (propertyManagementId: PropertyManagementId) =>
 
         if (
           urls.length === 0 &&
-          activeFlats.length >= EMPTY_SYNC_ABORT_THRESHOLD
+          activeFlats.length >= EMPTY_SYNC_ABORT_THRESHOLD &&
+          (!verifiedEmpty || activeFlats.length > EMPTY_SYNC_MAX_AUTO_DELETE)
         ) {
           return {
             aborted: true as const,
@@ -178,9 +329,17 @@ export const syncListings = (propertyManagementId: PropertyManagementId) =>
     );
 
     if (outcome.aborted) {
+      const emptyProbe: EmptyProbeSummary = {
+        sampled: 0,
+        live: 0,
+        gone: 0,
+        invalid: 0,
+        error: 0,
+      };
       return yield* new EmptyListingsAnomalyError({
         propertyManagementId,
         existingActiveFlats: outcome.existingActiveFlats,
+        probe: emptyProbe,
         message: `Refusing to delete ${outcome.existingActiveFlats} active ${propertyManagementId} flats after 0 URLs were returned`,
       });
     }

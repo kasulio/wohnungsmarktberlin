@@ -1,11 +1,19 @@
-import path from "path";
-import { and, isNotNull, isNull } from "drizzle-orm";
+import { createHash } from "node:crypto";
+import { mkdir, rename } from "node:fs/promises";
+import path from "node:path";
+import sharp from "sharp";
 import { createLogger } from "~/lib/logger";
+import { publishableFlatFilter } from "~/lib/flat-publishability";
 import { db } from "~/server/db/client";
-import { flat } from "~/server/db/schema";
 import { env } from "~/env";
 
 const log = createLogger("map-preview");
+
+export const MAP_PREVIEW_CENTER = { lat: 52.520008, lng: 13.404954 } as const;
+export const MAP_PREVIEW_ZOOM = 11;
+export const MAP_PREVIEW_SIZE = 640;
+export const MAP_PREVIEW_SCALE = 2;
+export const MAP_PREVIEW_PIXEL_SIZE = MAP_PREVIEW_SIZE * MAP_PREVIEW_SCALE;
 
 export const mapPreviewImagePath = path.join(
   process.cwd(),
@@ -13,36 +21,218 @@ export const mapPreviewImagePath = path.join(
   "map-preview.png",
 );
 
-export async function updateMapPreview() {
-  log.info("updating map preview");
-  const url = new URL("https://maps.googleapis.com/maps/api/staticmap");
-  url.searchParams.set("center", "52.520008,13.404954");
-  url.searchParams.set("zoom", "11");
-  url.searchParams.set("size", "640x640");
-  url.searchParams.set("scale", "2");
-  url.searchParams.set("map_id", env.NUXT_PUBLIC_GOOGLE_MAPS_MAP_ID);
-  url.searchParams.set("key", env.GOOGLE_MAPS_API_KEY);
+const markerImagePath = path.join(process.cwd(), "public", "marker.png");
+const baseMapCacheDir = path.join(process.cwd(), ".cache");
 
-  // get location of all flats
-  const flats = await db.query.flat.findMany({
-    with: {
-      address: true,
-    },
-    where: and(isNull(flat.deleted), isNotNull(flat.addressId)),
+export type GeoPoint = {
+  latitude: number;
+  longitude: number;
+};
+
+export type MapProjectionOptions = {
+  center?: { lat: number; lng: number };
+  zoom?: number;
+  size?: number;
+  scale?: number;
+};
+
+export type MarkerOverlay = {
+  input: Buffer;
+  left: number;
+  top: number;
+};
+
+export function buildBaseMapUrl(options: {
+  mapId: string;
+  apiKey: string;
+  center?: { lat: number; lng: number };
+  zoom?: number;
+  size?: number;
+  scale?: number;
+}): URL {
+  const center = options.center ?? MAP_PREVIEW_CENTER;
+  const zoom = options.zoom ?? MAP_PREVIEW_ZOOM;
+  const size = options.size ?? MAP_PREVIEW_SIZE;
+  const scale = options.scale ?? MAP_PREVIEW_SCALE;
+
+  const url = new URL("https://maps.googleapis.com/maps/api/staticmap");
+  url.searchParams.set("center", `${center.lat},${center.lng}`);
+  url.searchParams.set("zoom", String(zoom));
+  url.searchParams.set("size", `${size}x${size}`);
+  url.searchParams.set("scale", String(scale));
+  url.searchParams.set("map_id", options.mapId);
+  url.searchParams.set("key", options.apiKey);
+  return url;
+}
+
+function latLngToWorldPixel(
+  lat: number,
+  lng: number,
+  zoom: number,
+  scale: number,
+): { x: number; y: number } {
+  const worldSize = 256 * 2 ** zoom * scale;
+  const x = ((lng + 180) / 360) * worldSize;
+  const clampedLat = Math.max(-85.05112878, Math.min(85.05112878, lat));
+  const sinLat = Math.sin((clampedLat * Math.PI) / 180);
+  const y =
+    (0.5 - Math.log((1 + sinLat) / (1 - sinLat)) / (4 * Math.PI)) * worldSize;
+  return { x, y };
+}
+
+export function latLngToMapPixel(
+  lat: number,
+  lng: number,
+  options: MapProjectionOptions = {},
+): { x: number; y: number } {
+  const center = options.center ?? MAP_PREVIEW_CENTER;
+  const zoom = options.zoom ?? MAP_PREVIEW_ZOOM;
+  const size = options.size ?? MAP_PREVIEW_SIZE;
+  const scale = options.scale ?? MAP_PREVIEW_SCALE;
+  const pixelSize = size * scale;
+
+  const centerWorld = latLngToWorldPixel(center.lat, center.lng, zoom, scale);
+  const pointWorld = latLngToWorldPixel(lat, lng, zoom, scale);
+
+  return {
+    x: pixelSize / 2 + (pointWorld.x - centerWorld.x),
+    y: pixelSize / 2 + (pointWorld.y - centerWorld.y),
+  };
+}
+
+export function buildMarkerOverlays(
+  points: readonly GeoPoint[],
+  markerBuffer: Buffer,
+  markerWidth: number,
+  markerHeight: number,
+  options: MapProjectionOptions = {},
+): MarkerOverlay[] {
+  const size = options.size ?? MAP_PREVIEW_SIZE;
+  const scale = options.scale ?? MAP_PREVIEW_SCALE;
+  const pixelSize = size * scale;
+
+  const seen = new Set<string>();
+  const overlays: MarkerOverlay[] = [];
+
+  for (const point of points) {
+    if (!Number.isFinite(point.latitude) || !Number.isFinite(point.longitude)) {
+      continue;
+    }
+
+    const { x, y } = latLngToMapPixel(point.latitude, point.longitude, options);
+    const left = Math.round(x - markerWidth / 2);
+    const top = Math.round(y - markerHeight / 2);
+
+    if (
+      left + markerWidth <= 0 ||
+      left >= pixelSize ||
+      top + markerHeight <= 0 ||
+      top >= pixelSize
+    ) {
+      continue;
+    }
+
+    const key = `${left},${top}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+
+    overlays.push({ input: markerBuffer, left, top });
+  }
+
+  overlays.sort((a, b) => a.top - b.top || a.left - b.left);
+  return overlays;
+}
+
+export async function composeMapPreview(
+  baseMapBuffer: Buffer,
+  markerBuffer: Buffer,
+  points: readonly GeoPoint[],
+  options: MapProjectionOptions = {},
+): Promise<{ image: Buffer; markersRendered: number }> {
+  const markerMeta = await sharp(markerBuffer).metadata();
+  const markerWidth = markerMeta.width ?? 64 * MAP_PREVIEW_SCALE;
+  const markerHeight = markerMeta.height ?? 64 * MAP_PREVIEW_SCALE;
+
+  const overlays = buildMarkerOverlays(
+    points,
+    markerBuffer,
+    markerWidth,
+    markerHeight,
+    options,
+  );
+
+  let pipeline = sharp(baseMapBuffer);
+  if (overlays.length > 0) {
+    pipeline = pipeline.composite(overlays);
+  }
+
+  const image = await pipeline
+    .png({ palette: true, compressionLevel: 9 })
+    .toBuffer();
+
+  return { image, markersRendered: overlays.length };
+}
+
+let cachedScaledMarker: Buffer | null = null;
+
+async function getScaledMarkerBuffer(): Promise<Buffer> {
+  if (cachedScaledMarker) return cachedScaledMarker;
+
+  const source = Buffer.from(await Bun.file(markerImagePath).arrayBuffer());
+  const meta = await sharp(source).metadata();
+  const targetWidth = (meta.width ?? 64) * MAP_PREVIEW_SCALE;
+  const targetHeight = (meta.height ?? 64) * MAP_PREVIEW_SCALE;
+
+  cachedScaledMarker = await sharp(source)
+    .resize(targetWidth, targetHeight)
+    .png()
+    .toBuffer();
+  return cachedScaledMarker;
+}
+
+function getBaseMapCachePath(mapId: string): string {
+  const key = createHash("sha256")
+    .update(
+      `${MAP_PREVIEW_CENTER.lat},${MAP_PREVIEW_CENTER.lng}|${MAP_PREVIEW_ZOOM}|${MAP_PREVIEW_SIZE}|${MAP_PREVIEW_SCALE}|${mapId}`,
+    )
+    .digest("hex")
+    .slice(0, 12);
+  return path.join(baseMapCacheDir, `map-preview-base-${key}.png`);
+}
+
+let cachedBaseMap: { cachePath: string; buffer: Buffer } | null = null;
+
+async function getBaseMapBuffer(): Promise<Buffer> {
+  const mapId = env.NUXT_PUBLIC_GOOGLE_MAPS_MAP_ID;
+  const cachePath = getBaseMapCachePath(mapId);
+
+  if (cachedBaseMap?.cachePath === cachePath) {
+    return cachedBaseMap.buffer;
+  }
+
+  const diskFile = Bun.file(cachePath);
+  if (await diskFile.exists()) {
+    const buffer = Buffer.from(await diskFile.arrayBuffer());
+    if (buffer.byteLength > 0) {
+      cachedBaseMap = { cachePath, buffer };
+      return buffer;
+    }
+  }
+
+  const url = buildBaseMapUrl({
+    mapId,
+    apiKey: env.GOOGLE_MAPS_API_KEY,
   });
 
-  const markers = flats
-    .map((f) => `${f.address!.latitude},${f.address!.longitude}`)
-    .join("|");
-
-  const markerFileUrl = `https://wohnungsmarktberlin.de/marker.png?v=1.0`;
-
-  url.searchParams.set("markers", `icon:${markerFileUrl}|${markers}`);
-
+  log.info("fetching base map from Google Static Maps", { cachePath });
   const response = await fetch(url, { signal: AbortSignal.timeout(30_000) });
   if (!response.ok) {
+    const body = (await response.text().catch(() => ""))
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 300);
     throw new Error(
-      `Google Static Maps returned HTTP ${response.status} ${response.statusText}`,
+      `Google Static Maps returned HTTP ${response.status} ${response.statusText}${body ? `: ${body}` : ""}`,
     );
   }
 
@@ -53,12 +243,54 @@ export async function updateMapPreview() {
     );
   }
 
-  const buffer = await response.arrayBuffer();
-  const image = Buffer.from(buffer);
+  const buffer = Buffer.from(await response.arrayBuffer());
+  await mkdir(baseMapCacheDir, { recursive: true });
+  const tempBasePath = `${cachePath}.tmp`;
+  await Bun.write(tempBasePath, buffer);
+  await rename(tempBasePath, cachePath);
 
-  await Bun.file(mapPreviewImagePath).write(image);
+  cachedBaseMap = { cachePath, buffer };
+  log.info("cached base map", { cachePath, bytes: buffer.byteLength });
+  return buffer;
+}
+
+export async function updateMapPreview() {
+  log.info("updating map preview");
+
+  const [baseMapBuffer, markerBuffer, flats] = await Promise.all([
+    getBaseMapBuffer(),
+    getScaledMarkerBuffer(),
+    db.query.flat.findMany({
+      with: {
+        address: true,
+      },
+      where: publishableFlatFilter(),
+    }),
+  ]);
+
+  const points: GeoPoint[] = [];
+  for (const f of flats) {
+    if (f.address?.latitude != null && f.address?.longitude != null) {
+      points.push({
+        latitude: f.address.latitude,
+        longitude: f.address.longitude,
+      });
+    }
+  }
+
+  const { image, markersRendered } = await composeMapPreview(
+    baseMapBuffer,
+    markerBuffer,
+    points,
+  );
+
+  const tempPreviewPath = `${mapPreviewImagePath}.tmp`;
+  await Bun.write(tempPreviewPath, image);
+  await rename(tempPreviewPath, mapPreviewImagePath);
+
   log.info("map preview updated", {
-    markers: flats.length,
+    flats: flats.length,
+    markersRendered,
     bytes: image.byteLength,
   });
 

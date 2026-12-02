@@ -1,10 +1,19 @@
 import { parse, type HTMLElement } from "node-html-parser";
+import { z } from "zod";
 import { type PropertyManagement, type ScrapedFlat } from "../schemas";
-import { fetchHtml } from "~/lib/http";
+import { fetchJson } from "~/lib/http";
 import { parseNumberString } from "~/lib/parser";
 import { propertyManagementConfigs } from "./configs";
 
 const BASE_URL = "https://www.berlinovo.de";
+const APARTMENTS_JSON_URL = `${BASE_URL}/de/json/apartments`;
+
+const berlinovoApartmentItemSchema = z.object({
+  url: z.string().min(1),
+  filter_territorial_entity: z.string().optional(),
+});
+
+const berlinovoApartmentsResponseSchema = z.array(berlinovoApartmentItemSchema);
 
 export const berlinovo = {
   ...propertyManagementConfigs.berlinovo,
@@ -91,38 +100,20 @@ function extractDataFromHtml(html: string, href: string): ScrapedFlat {
   };
 }
 
-async function extractUrls() {
-  const extractFlatUrlsFromPage = (root: HTMLElement) => {
-    const urls = Array.from(
-      root.querySelectorAll(".node--type-apartment .title a"),
+export function extractUrlsFromApartmentsJson(raw: unknown): string[] {
+  const items = berlinovoApartmentsResponseSchema.parse(raw);
+
+  return items
+    .filter((item) =>
+      (item.filter_territorial_entity ?? "").toLowerCase().includes("berlin"),
     )
-      .map((a) => a.getAttribute("href"))
-      .filter(Boolean);
-    return urls;
-  };
+    .map((item) => {
+      if (item.url.startsWith("http")) return item.url;
+      return `${BASE_URL}${item.url.startsWith("/") ? "" : "/"}${item.url}`;
+    });
+}
 
-  const html = await fetchHtml(
-    `${BASE_URL}/de/wohnungen/suche?w[0]=wohungen_region%3A6`,
-  );
-  const root = parse(html);
-
-  const flatUrls = extractFlatUrlsFromPage(root);
-
-  let nextPageUrl = root
-    .querySelector(".pagination a[rel=next]")
-    ?.getAttribute("href");
-
-  while (nextPageUrl) {
-    const nextPageHtml = await fetchHtml(`${BASE_URL}${nextPageUrl}`);
-    const nextPageRoot = parse(nextPageHtml);
-
-    const nextPageFlatUrls = extractFlatUrlsFromPage(nextPageRoot);
-    flatUrls.push(...nextPageFlatUrls);
-
-    nextPageUrl = nextPageRoot
-      .querySelector(".pagination a[rel=next]")
-      ?.getAttribute("href");
-  }
-
-  return flatUrls.map((url) => `${BASE_URL}${url}`);
+async function extractUrls() {
+  const data = await fetchJson(APARTMENTS_JSON_URL);
+  return extractUrlsFromApartmentsJson(data);
 }
