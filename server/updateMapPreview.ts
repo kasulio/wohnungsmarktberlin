@@ -1,11 +1,17 @@
 import { createHash } from "node:crypto";
 import { mkdir, rename } from "node:fs/promises";
 import path from "node:path";
+import { eq } from "drizzle-orm";
 import sharp from "sharp";
 import { createLogger } from "~/lib/logger";
 import { publishableFlatFilter } from "~/lib/flat-publishability";
 import { db } from "~/server/db/client";
+import { address as addressTable, flat as flatTable } from "~/server/db/schema";
 import { env } from "~/env";
+
+// Avoid retaining libvips operation cache and extra worker-thread arenas between 15m runs.
+sharp.cache(false);
+sharp.concurrency(1);
 
 const log = createLogger("map-preview");
 
@@ -257,23 +263,25 @@ async function getBaseMapBuffer(): Promise<Buffer> {
 export async function updateMapPreview() {
   log.info("updating map preview");
 
-  const [baseMapBuffer, markerBuffer, flats] = await Promise.all([
+  const [baseMapBuffer, markerBuffer, coords] = await Promise.all([
     getBaseMapBuffer(),
     getScaledMarkerBuffer(),
-    db.query.flat.findMany({
-      with: {
-        address: true,
-      },
-      where: publishableFlatFilter(),
-    }),
+    db
+      .select({
+        latitude: addressTable.latitude,
+        longitude: addressTable.longitude,
+      })
+      .from(flatTable)
+      .innerJoin(addressTable, eq(flatTable.addressId, addressTable.id))
+      .where(publishableFlatFilter()),
   ]);
 
   const points: GeoPoint[] = [];
-  for (const f of flats) {
-    if (f.address?.latitude != null && f.address?.longitude != null) {
+  for (const row of coords) {
+    if (row.latitude != null && row.longitude != null) {
       points.push({
-        latitude: f.address.latitude,
-        longitude: f.address.longitude,
+        latitude: row.latitude,
+        longitude: row.longitude,
       });
     }
   }
@@ -289,7 +297,7 @@ export async function updateMapPreview() {
   await rename(tempPreviewPath, mapPreviewImagePath);
 
   log.info("map preview updated", {
-    flats: flats.length,
+    flats: coords.length,
     markersRendered,
     bytes: image.byteLength,
   });

@@ -15,7 +15,6 @@ export default defineNuxtConfig({
       },
     },
     "/_ipx/**": {
-      isr: 60 * 60 * 24 * 7, // 7 days
       headers: {
         "Cache-Control": "public, max-age=31536000, immutable",
       },

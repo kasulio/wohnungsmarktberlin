@@ -137,9 +137,15 @@ export const flatRouter = router({
         orderByInput.push(orderFunc(flat[input.orderBy?.[0]]));
       }
 
+      const { image: _image, ...flatColumns } = getTableColumns(flat);
+
       const rows = await db
         .select({
-          flat: { ...getTableColumns(flat), isNew: countsAsNewFilter },
+          flat: {
+            ...flatColumns,
+            hasImage: sql<0 | 1>`${flat.image} IS NOT NULL`.as("hasImage"),
+            isNew: countsAsNewFilter,
+          },
           address: getTableColumns(address),
         })
         .from(flat)
@@ -150,11 +156,11 @@ export const flatRouter = router({
         .offset((input.page - 1) * input.pageSize);
 
       const data = rows.map(({ flat: flatRow, address: flatAddress }) => {
-        const { image, isNew, ...rest } = flatRow;
+        const { hasImage, isNew, ...rest } = flatRow;
         return {
           ...rest,
           tags: getDisplayTags(flatRow.title, !!isNew),
-          hasImage: !!image,
+          hasImage: !!hasImage,
           address: flatAddress,
         };
       });
