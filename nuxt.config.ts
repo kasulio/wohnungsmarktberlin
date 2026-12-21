@@ -14,12 +14,6 @@ export default defineNuxtConfig({
         "Cache-Control": "public, max-age=31536000, immutable",
       },
     },
-    "/_ipx/**": {
-      isr: 60 * 60 * 24 * 7, // 7 days
-      headers: {
-        "Cache-Control": "public, max-age=31536000, immutable",
-      },
-    },
   },
   app: {
     head: {
@@ -42,7 +36,10 @@ export default defineNuxtConfig({
     timeline: { enabled: true },
   },
   image: {
-    domains: [deploymentUrl!, "localhost:3000"],
+    domains:
+      process.env.NODE_ENV === "production"
+        ? [deploymentUrl!]
+        : [deploymentUrl!, "localhost:3000"],
     densities: [1, 2],
   },
   nitro: {
@@ -77,22 +74,26 @@ export default defineNuxtConfig({
     ],
     "@nuxt/image",
     "@nuxtjs/sitemap",
-    "nuxt-ipx-cache",
     "@nuxt/icon",
-    // Dev workarounds for upstream incompatibilities:
-    // 1. @vitejs/devtools 0.3.4 ignores Nuxt's deprecated disableAuthorization
-    //    and breaks Vite 8's vite.devtools config hook; disable client auth on
-    //    loopback via its env flag and pass the real port for --host auth URLs.
-    // 2. nuxt-ipx-cache 1.0.8 targets ipx 2/3 and calls setHeaders inside
-    //    res.end() after @nuxt/image 2's streamed res.write() already sent
-    //    headers, throwing before originalEnd() and stalling keep-alive sockets.
+    // Dev workaround for upstream incompatibility:
+    // @vitejs/devtools 0.3.4 ignores Nuxt's deprecated disableAuthorization
+    // and breaks Vite 8's vite.devtools config hook; disable client auth on
+    // loopback via its env flag and pass the real port for --host auth URLs.
     (_options, nuxt) => {
-      if (!nuxt.options.dev) return;
+      // Remove @nuxt/image's built-in /_ipx/** handler so our disk-cached
+      // server/routes/_ipx/[...].ts takes precedence while keeping runtimeConfig.ipx.
       nuxt.hook("nitro:init", (nitro) => {
-        nitro.options.plugins = nitro.options.plugins.filter(
-          (p) => !p.includes("nuxt-ipx-cache"),
+        nitro.options.handlers = nitro.options.handlers.filter(
+          (h) => h.route !== "/_ipx/**",
         );
+        if (nitro.options._config?.handlers) {
+          nitro.options._config.handlers =
+            nitro.options._config.handlers.filter(
+              (h) => h?.route !== "/_ipx/**",
+            );
+        }
       });
+      if (!nuxt.options.dev) return;
       nuxt.hook("vite:extendConfig", (config) => {
         const { host, port } = nuxt.options.devServer;
         if (port) {
@@ -115,11 +116,6 @@ export default defineNuxtConfig({
       });
     },
   ],
-  ipxCache: {
-    maxAge: 60 * 60 * 24 * 7, // 7 days
-    cacheDir: ".cache/ipx",
-    ipxPrefix: "/_ipx",
-  },
   site: { url: deploymentUrl },
   sitemap: {
     exclude: ["/admin/**", "/login"],

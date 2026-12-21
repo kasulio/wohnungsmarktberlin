@@ -1,11 +1,18 @@
 import { createHash } from "node:crypto";
-import { mkdir, rename } from "node:fs/promises";
+import { mkdir, rename, stat } from "node:fs/promises";
 import path from "node:path";
+import { eq } from "drizzle-orm";
 import sharp from "sharp";
 import { createLogger } from "~/lib/logger";
 import { publishableFlatFilter } from "~/lib/flat-publishability";
 import { db } from "~/server/db/client";
+import { address as addressTable, flat as flatTable } from "~/server/db/schema";
 import { env } from "~/env";
+import { hashString } from "~/server/util";
+
+// Avoid retaining libvips operation cache between 15m runs; cap threads to 2.
+sharp.cache(false);
+sharp.concurrency(2);
 
 const log = createLogger("map-preview");
 
@@ -254,26 +261,72 @@ async function getBaseMapBuffer(): Promise<Buffer> {
   return buffer;
 }
 
+let cachedPreviewVersion: {
+  mtimeMs: number;
+  size: number;
+  hash: string;
+} | null = null;
+
+function hashBytes(bytes: Uint8Array): string {
+  return createHash("sha256").update(bytes).digest("hex").slice(0, 16);
+}
+
+/** Hash of the publishable flat IDs, used by the cron task to detect changes. */
+export async function computePublishableFlatsHash(): Promise<string> {
+  const flatIds = (
+    await db
+      .select({ id: flatTable.id })
+      .from(flatTable)
+      .where(publishableFlatFilter())
+  ).map((x) => x.id);
+  return await hashString(flatIds.join(""));
+}
+
+/**
+ * Content hash of the `public/map-preview.png` actually on disk. Using the file
+ * hash (rather than the live DB flat-set hash) guarantees a visitor never caches
+ * an old PNG under a new immutable URL before the 15-minute cron regenerates it.
+ */
+export async function getMapPreviewFileVersion(): Promise<string> {
+  const info = await stat(mapPreviewImagePath).catch(() => null);
+  if (!info) return "initial";
+  if (
+    cachedPreviewVersion &&
+    cachedPreviewVersion.mtimeMs === info.mtimeMs &&
+    cachedPreviewVersion.size === info.size
+  ) {
+    return cachedPreviewVersion.hash;
+  }
+  const bytes = new Uint8Array(
+    await Bun.file(mapPreviewImagePath).arrayBuffer(),
+  );
+  const hash = hashBytes(bytes);
+  cachedPreviewVersion = { mtimeMs: info.mtimeMs, size: info.size, hash };
+  return hash;
+}
+
 export async function updateMapPreview() {
   log.info("updating map preview");
 
-  const [baseMapBuffer, markerBuffer, flats] = await Promise.all([
+  const [baseMapBuffer, markerBuffer, coords] = await Promise.all([
     getBaseMapBuffer(),
     getScaledMarkerBuffer(),
-    db.query.flat.findMany({
-      with: {
-        address: true,
-      },
-      where: publishableFlatFilter(),
-    }),
+    db
+      .select({
+        latitude: addressTable.latitude,
+        longitude: addressTable.longitude,
+      })
+      .from(flatTable)
+      .innerJoin(addressTable, eq(flatTable.addressId, addressTable.id))
+      .where(publishableFlatFilter()),
   ]);
 
   const points: GeoPoint[] = [];
-  for (const f of flats) {
-    if (f.address?.latitude != null && f.address?.longitude != null) {
+  for (const row of coords) {
+    if (row.latitude != null && row.longitude != null) {
       points.push({
-        latitude: f.address.latitude,
-        longitude: f.address.longitude,
+        latitude: row.latitude,
+        longitude: row.longitude,
       });
     }
   }
@@ -288,8 +341,17 @@ export async function updateMapPreview() {
   await Bun.write(tempPreviewPath, image);
   await rename(tempPreviewPath, mapPreviewImagePath);
 
+  const info = await stat(mapPreviewImagePath).catch(() => null);
+  if (info) {
+    cachedPreviewVersion = {
+      mtimeMs: info.mtimeMs,
+      size: info.size,
+      hash: hashBytes(image),
+    };
+  }
+
   log.info("map preview updated", {
-    flats: flats.length,
+    flats: coords.length,
     markersRendered,
     bytes: image.byteLength,
   });

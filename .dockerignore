@@ -1,4 +1,6 @@
 .build
+.cache
+.env*
 .nuxt
 .output
 .vscode

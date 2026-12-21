@@ -75,7 +75,7 @@ const sections = [
             src="/3d-rendering-abstract-building.png"
             alt="Verspielte Illustration eines Wohnhauses"
             class="md:absolute md:-bottom-[100px] lg:h-80"
-            format="avif,webp"
+            format="webp"
           />
         </div>
         <div
