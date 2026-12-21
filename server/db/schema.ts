@@ -5,12 +5,10 @@ import {
   integer,
   real,
   blob,
-  unique,
   primaryKey,
   index,
 } from "drizzle-orm/sqlite-core";
 import type { PropertyManagementId } from "~/data/propertyManagements/configs";
-import type { Tags } from "~/data/tags";
 import type { FlatFilter } from "~/lib/flat-filters";
 
 export const signups = sqliteTable("signups", {
@@ -21,15 +19,6 @@ export const signups = sqliteTable("signups", {
   maxPrice: integer("maxPrice").notNull(),
   minRooms: integer("minRooms").notNull(),
 });
-
-export const tag = sqliteTable("tag", {
-  id: text("id").$type<Tags[number]>().primaryKey(),
-  name: text("name").notNull(),
-});
-
-export const tagRelations = relations(tag, ({ many }) => ({
-  flatToTag: many(flatToTag),
-}));
 
 export const flat = sqliteTable("flat", {
   id: text("id")
@@ -96,30 +85,12 @@ export const scraperRun = sqliteTable(
   }),
 );
 
-export const flatRelations = relations(flat, ({ one, many }) => ({
+export const flatRelations = relations(flat, ({ one }) => ({
   address: one(address, { fields: [flat.addressId], references: [address.id] }),
   propertyManagement: one(propertyManagement, {
     fields: [flat.propertyManagementId],
     references: [propertyManagement.slug],
   }),
-  flatToTag: many(flatToTag),
-}));
-
-export const flatToTag = sqliteTable(
-  "flatToTag",
-  {
-    flatId: text("flatId").notNull(),
-    tagId: text("tagId").$type<Tags[number]>().notNull(),
-  },
-  (t) => ({
-    unq: unique().on(t.flatId, t.tagId),
-    pk: primaryKey({ columns: [t.flatId, t.tagId] }),
-  }),
-);
-
-export const flatToTagRelations = relations(flatToTag, ({ one }) => ({
-  flat: one(flat, { fields: [flatToTag.flatId], references: [flat.id] }),
-  tag: one(tag, { fields: [flatToTag.tagId], references: [tag.id] }),
 }));
 
 /**

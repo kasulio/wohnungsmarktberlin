@@ -8,6 +8,20 @@ export const deploymentUrl = env.DEPLOYMENT_URL;
 export default defineNuxtConfig({
   compatibilityDate: "2026-07-15",
   routeRules: {
+    "/**": {
+      headers: {
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "DENY",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+        ...(process.env.NODE_ENV === "production"
+          ? {
+              "Strict-Transport-Security":
+                "max-age=31536000; includeSubDomains",
+            }
+          : {}),
+      },
+    },
     // Icon JSONs change rarely; rename the file when editing one.
     "/icons/**": {
       headers: {
