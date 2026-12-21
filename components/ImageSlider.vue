@@ -39,7 +39,7 @@ onUnmounted(() => {
       role="presentation"
       class="absolute h-full w-full object-cover"
       sizes="100vw sm:50vw md:400px"
-      format="avif,webp"
+      format="webp"
     />
   </transition-group>
 </template>

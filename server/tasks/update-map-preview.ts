@@ -7,8 +7,10 @@ import {
 } from "~/server/lib/pipeline-health";
 import { recordScraperRun } from "~/server/lib/scraper/run-log";
 import { createSkipIfRunning } from "~/server/lib/single-flight";
-import { createCaller } from "../trpc/routers";
-import { updateMapPreview } from "../updateMapPreview";
+import {
+  computePublishableFlatsHash,
+  updateMapPreview,
+} from "../updateMapPreview";
 
 const log = createLogger("task:update-map-preview");
 const guard = createSkipIfRunning<{ regenerated: boolean }>();
@@ -25,12 +27,7 @@ export default defineTask({
       markTaskStarted("update-map-preview", started);
 
       try {
-        const caller = createCaller({
-          user: "admin",
-          ip: "task",
-        });
-
-        const mapPreviewHash = await caller.flat.getMapPreviewHash();
+        const mapPreviewHash = await computePublishableFlatsHash();
 
         if (previousMapPreviewHash === null) {
           previousMapPreviewHash = mapPreviewHash;

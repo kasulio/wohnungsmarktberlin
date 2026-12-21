@@ -38,6 +38,6 @@ const src = computed(
     :sizes="sizes"
     :loading="loading"
     :class="imgClass"
-    format="avif,webp"
+    format="webp"
   />
 </template>

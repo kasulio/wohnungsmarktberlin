@@ -16,7 +16,7 @@ import {
   type FlatFilter,
 } from "~/lib/flat-filters";
 import { publishableFlatFilter } from "~/lib/flat-publishability";
-import { hashString } from "~/server/util";
+import { getMapPreviewFileVersion } from "~/server/updateMapPreview";
 
 export const countsAsNewFilter = sql<0 | 1>`${isFlatNew}`.as("isNew");
 
@@ -172,16 +172,7 @@ export const flatRouter = router({
       };
     }),
   getMapPreviewHash: publicProcedure.query(async () => {
-    const flatIds = (
-      await db
-        .select({
-          id: flat.id,
-        })
-        .from(flat)
-        .where(publishableFlatFilter())
-    ).map((x) => x.id);
-
-    return await hashString(flatIds.join(""));
+    return await getMapPreviewFileVersion();
   }),
   /** Publishable flat counts per Bezirk (incl. Unbekannt). */
   getDistrictCounts: publicProcedure.query(async () => {
