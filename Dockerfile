@@ -14,7 +14,9 @@ RUN bun install
 
 
 COPY . .
-RUN bun run build
+RUN bun run build \
+    && bun build --compile --aot --compile-in-place --no-compile-runtime \
+       --outfile=.output/server/server.aot .output/server/index.mjs
 
 EXPOSE 3000
 
@@ -26,4 +28,4 @@ ENV LD_PRELOAD=/usr/local/lib/libjemalloc.so.2
 
 # Exec form so bun is PID 1 and receives Coolify/Docker SIGTERM directly.
 STOPSIGNAL SIGTERM
-ENTRYPOINT ["bun", ".output/server/index.mjs"]
+ENTRYPOINT ["bun", "--aot-program-file", ".output/server/server.aot"]
