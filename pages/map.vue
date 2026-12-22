@@ -1,9 +1,4 @@
 <script setup lang="ts">
-import { GoogleMap, Polygon } from "vue3-google-map";
-import resolveConfig from "tailwindcss/resolveConfig";
-import tailwindConfig from "~/tailwind.config";
-import { ringbahnCoordinates } from "~/data/coordinates";
-
 const config = useRuntimeConfig();
 const pageDescription =
   "Berliner Mietwohnungen auf der Karte – sieh auf einen Blick, wo günstige Wohnungen in deinem Wunschbezirk verfügbar sind.";
@@ -21,9 +16,6 @@ definePageMeta({
     name: "rotate",
   },
 });
-
-const { theme } = resolveConfig(tailwindConfig);
-const consent = useConsent();
 
 const {
   flatsQuery,
@@ -73,48 +65,27 @@ const countText = computed(() => {
       ref="mapContainer"
       class="relative h-full min-h-[70vh] grow overflow-hidden rounded-xl bg-background"
       @mousemove="onMapMouseMove"
-      @click.self="dismissCard"
     >
-      <ClientOnly>
-        <GoogleMap
-          v-if="consent.state?.value?.maps"
-          class="h-full w-full"
-          :center="mapCenter"
-          :zoom="mapZoom"
-          :api-key="$config.public.googleMapsApiKey"
-          :map-id="$config.public.googleMapsId"
-        >
-          <Polygon
-            :options="{
-              paths: ringbahnCoordinates,
-              fillColor: theme.colors.accent,
-              fillOpacity: 0,
-              strokeColor: theme.colors.primary,
-            }"
-          />
-          <MapFlatMarker
-            v-for="flat in mapFlats"
-            :key="flat.id"
-            :flat="flat"
-            :highlighted="isMarkerHighlighted(flat.id)"
-            @click="(e) => onMarkerClick(flat, e)"
-            @mouseenter="(e) => onMarkerMouseEnter(flat, e)"
-            @mouseout="onMarkerMouseLeave"
-          />
-        </GoogleMap>
-        <div
-          v-else
-          class="flex h-full w-full flex-col items-center justify-center gap-4 p-8"
-        >
-          <p class="text-center">
-            Um die Karte zu sehen, musst du der Nutzung von Google Maps
-            zustimmen.
-          </p>
-          <SimpleButton @click="consent.set({ maps: true })">
-            Zustimmen
-          </SimpleButton>
-        </div>
-      </ClientOnly>
+      <MapBase
+        v-slot="{ gl }"
+        class="absolute inset-0"
+        :center="mapCenter"
+        :zoom="mapZoom"
+        :fullscreen-target="mapContainer"
+        controls
+        @map-click="dismissCard"
+      >
+        <MapFlatMarker
+          v-for="flat in mapFlats"
+          :key="flat.id"
+          :gl="gl"
+          :flat="flat"
+          :highlighted="isMarkerHighlighted(flat.id)"
+          @select="onMarkerClick"
+          @enter="onMarkerMouseEnter"
+          @leave="onMarkerMouseLeave"
+        />
+      </MapBase>
 
       <MapFlatPreview
         v-if="selectedFlat && !isTouch"

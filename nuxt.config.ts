@@ -146,8 +146,6 @@ export default defineNuxtConfig({
   runtimeConfig: {
     public: {
       deploymentUrl,
-      googleMapsApiKey: env.NUXT_PUBLIC_GOOGLE_MAPS_API_KEY,
-      googleMapsId: env.NUXT_PUBLIC_GOOGLE_MAPS_MAP_ID,
       // Presence gates the "Notify me on Telegram" UI; not a secret.
       telegramBotUsername: env.TELEGRAM_BOT_USERNAME ?? "",
     },
@@ -170,7 +168,6 @@ export default defineNuxtConfig({
         "lottie-web/build/player/lottie_light", // CJS
         "tailwindcss/resolveConfig", // CJS
         "vue-chartjs",
-        "vue3-google-map", // CJS
       ],
     },
   },

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdir, rename, stat } from "node:fs/promises";
+import { rename, stat } from "node:fs/promises";
 import path from "node:path";
 import { eq } from "drizzle-orm";
 import sharp from "sharp";
@@ -7,7 +7,6 @@ import { createLogger } from "~/lib/logger";
 import { publishableFlatFilter } from "~/lib/flat-publishability";
 import { db } from "~/server/db/client";
 import { address as addressTable, flat as flatTable } from "~/server/db/schema";
-import { env } from "~/env";
 import { hashString } from "~/server/util";
 
 // Avoid retaining libvips operation cache between 15m runs; cap threads to 2.
@@ -17,6 +16,7 @@ sharp.concurrency(2);
 const log = createLogger("map-preview");
 
 export const MAP_PREVIEW_CENTER = { lat: 52.520008, lng: 13.404954 } as const;
+/** In 256 px tiles, so one more than the same view in MapLibre. */
 export const MAP_PREVIEW_ZOOM = 11;
 export const MAP_PREVIEW_SIZE = 640;
 export const MAP_PREVIEW_SCALE = 2;
@@ -29,7 +29,16 @@ export const mapPreviewImagePath = path.join(
 );
 
 const markerImagePath = path.join(process.cwd(), "public", "marker.png");
-const baseMapCacheDir = path.join(process.cwd(), ".cache");
+
+/**
+ * A still of `lib/map-style.ts` without the Ringbahn, rendered once at the
+ * centre, zoom and size above. Show the map credits next to it.
+ */
+export const baseMapImagePath = path.join(
+  process.cwd(),
+  "public",
+  "map-preview-base.png",
+);
 
 export type GeoPoint = {
   latitude: number;
@@ -48,29 +57,6 @@ export type MarkerOverlay = {
   left: number;
   top: number;
 };
-
-export function buildBaseMapUrl(options: {
-  mapId: string;
-  apiKey: string;
-  center?: { lat: number; lng: number };
-  zoom?: number;
-  size?: number;
-  scale?: number;
-}): URL {
-  const center = options.center ?? MAP_PREVIEW_CENTER;
-  const zoom = options.zoom ?? MAP_PREVIEW_ZOOM;
-  const size = options.size ?? MAP_PREVIEW_SIZE;
-  const scale = options.scale ?? MAP_PREVIEW_SCALE;
-
-  const url = new URL("https://maps.googleapis.com/maps/api/staticmap");
-  url.searchParams.set("center", `${center.lat},${center.lng}`);
-  url.searchParams.set("zoom", String(zoom));
-  url.searchParams.set("size", `${size}x${size}`);
-  url.searchParams.set("scale", String(scale));
-  url.searchParams.set("map_id", options.mapId);
-  url.searchParams.set("key", options.apiKey);
-  return url;
-}
 
 function latLngToWorldPixel(
   lat: number,
@@ -197,68 +183,11 @@ async function getScaledMarkerBuffer(): Promise<Buffer> {
   return cachedScaledMarker;
 }
 
-function getBaseMapCachePath(mapId: string): string {
-  const key = createHash("sha256")
-    .update(
-      `${MAP_PREVIEW_CENTER.lat},${MAP_PREVIEW_CENTER.lng}|${MAP_PREVIEW_ZOOM}|${MAP_PREVIEW_SIZE}|${MAP_PREVIEW_SCALE}|${mapId}`,
-    )
-    .digest("hex")
-    .slice(0, 12);
-  return path.join(baseMapCacheDir, `map-preview-base-${key}.png`);
-}
-
-let cachedBaseMap: { cachePath: string; buffer: Buffer } | null = null;
+let cachedBaseMap: Buffer | null = null;
 
 async function getBaseMapBuffer(): Promise<Buffer> {
-  const mapId = env.NUXT_PUBLIC_GOOGLE_MAPS_MAP_ID;
-  const cachePath = getBaseMapCachePath(mapId);
-
-  if (cachedBaseMap?.cachePath === cachePath) {
-    return cachedBaseMap.buffer;
-  }
-
-  const diskFile = Bun.file(cachePath);
-  if (await diskFile.exists()) {
-    const buffer = Buffer.from(await diskFile.arrayBuffer());
-    if (buffer.byteLength > 0) {
-      cachedBaseMap = { cachePath, buffer };
-      return buffer;
-    }
-  }
-
-  const url = buildBaseMapUrl({
-    mapId,
-    apiKey: env.GOOGLE_MAPS_API_KEY,
-  });
-
-  log.info("fetching base map from Google Static Maps", { cachePath });
-  const response = await fetch(url, { signal: AbortSignal.timeout(30_000) });
-  if (!response.ok) {
-    const body = (await response.text().catch(() => ""))
-      .replace(/\s+/g, " ")
-      .trim()
-      .slice(0, 300);
-    throw new Error(
-      `Google Static Maps returned HTTP ${response.status} ${response.statusText}${body ? `: ${body}` : ""}`,
-    );
-  }
-
-  const contentType = response.headers.get("content-type") ?? "";
-  if (!contentType.startsWith("image/")) {
-    throw new Error(
-      `Google Static Maps returned unexpected content-type "${contentType}"`,
-    );
-  }
-
-  const buffer = Buffer.from(await response.arrayBuffer());
-  await mkdir(baseMapCacheDir, { recursive: true });
-  const tempBasePath = `${cachePath}.tmp`;
-  await Bun.write(tempBasePath, buffer);
-  await rename(tempBasePath, cachePath);
-
-  cachedBaseMap = { cachePath, buffer };
-  log.info("cached base map", { cachePath, bytes: buffer.byteLength });
-  return buffer;
+  cachedBaseMap ??= Buffer.from(await Bun.file(baseMapImagePath).arrayBuffer());
+  return cachedBaseMap;
 }
 
 let cachedPreviewVersion: {

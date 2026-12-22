@@ -36,7 +36,7 @@ export function useMapFlats() {
   const tooltipPos = ref({ x: 0, y: 0 });
   const mapContainer = ref<HTMLElement | null>(null);
   const mapCenter = ref(berlinCoordinates);
-  const mapZoom = ref(11);
+  const mapZoom = ref(10);
   const isTouch = ref(false);
   const preselectReady = ref(false);
 
@@ -66,7 +66,7 @@ export function useMapFlats() {
     const { latitude, longitude } = flat.address ?? {};
     if (latitude != null && longitude != null) {
       mapCenter.value = { lat: latitude, lng: longitude };
-      mapZoom.value = 15;
+      mapZoom.value = 14;
     }
   }
 
