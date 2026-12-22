@@ -46,8 +46,14 @@ bun install
 if [ ! -f "$db_path" ] && [ "$empty_db" = false ] \
   && [ "$main_checkout" != "$(pwd)" ] && [ -f "$main_checkout/$db_path" ]; then
   # A copy, not a symlink: worktrees must not write to the main DB.
-  sqlite3 "$main_checkout/$db_path" ".backup '$db_path'" 2>/dev/null \
-    || cp "$main_checkout/$db_path" "$db_path"
+  # Use SQLite's VACUUM INTO via bun:sqlite for a consistent snapshot even in WAL mode.
+  bun - "$main_checkout/$db_path" "$db_path" <<'EOF' 2>/dev/null || cp "$main_checkout/$db_path" "$db_path"
+import { Database } from "bun:sqlite";
+const [src, dst] = process.argv.slice(2);
+const db = new Database(src, { readonly: true });
+db.run(`VACUUM INTO '${dst.replaceAll("'", "''")}'`);
+db.close();
+EOF
   copied=true
 fi
 
@@ -58,26 +64,36 @@ bun -e 'import { migrate } from "drizzle-orm/bun-sqlite/migrator"; import { db }
 if [ "${copied:-false}" = true ]; then
   # The main DB is often weeks old, so its flats are pruned as stale and every
   # page is empty. Shift timestamps so the last scrape is "now" and restore
-  # the flats that were live at that scrape.
-  sqlite3 "$db_path" "
-    CREATE TEMP TABLE shift AS
-      SELECT strftime('%s','now') - max(lastSeen) AS d FROM flat;
-    UPDATE flat SET
-      firstSeen = firstSeen + (SELECT d FROM shift),
-      lastSeen = lastSeen + (SELECT d FROM shift),
-      firstPublishableAt = firstPublishableAt + (SELECT d FROM shift);
-    UPDATE flat SET deleted = NULL
-      WHERE lastSeen >= strftime('%s','now') - 86400;"
-  # The copy must not reach real people or carry real accounts: drop auth rows
-  # and notification targets, keeping the listing data. Pending jobs go too, so
-  # the next extract only fetches what the agent's own sync enqueues.
-  sqlite3 "$db_path" "
-    DELETE FROM notificationSent; DELETE FROM notificationSubscriber;
-    DELETE FROM telegramLinkToken; DELETE FROM session; DELETE FROM account;
-    DELETE FROM verification; DELETE FROM user; DELETE FROM signups;
-    DELETE FROM flatUrlJob WHERE status = 'pending';
-    VACUUM;"
-  echo "copied DB from $main_checkout ($(sqlite3 "$db_path" \
-    "SELECT count(*) FROM flat WHERE deleted IS NULL AND ignored = 0 AND addressId IS NOT NULL") visible flats)"
+  # the flats that were live at that scrape. Also drop auth rows, notification
+  # targets, and pending jobs so the copy never reaches real people.
+  visible_count=$(bun - "$db_path" <<'EOF'
+import { Database } from "bun:sqlite";
+const db = new Database(process.argv[2]);
+db.exec(`
+  CREATE TEMP TABLE shift AS
+    SELECT strftime('%s','now') - max(lastSeen) AS d FROM flat;
+  UPDATE flat SET
+    firstSeen = firstSeen + (SELECT d FROM shift),
+    lastSeen = lastSeen + (SELECT d FROM shift),
+    firstPublishableAt = firstPublishableAt + (SELECT d FROM shift);
+  UPDATE flat SET deleted = NULL
+    WHERE lastSeen >= strftime('%s','now') - 86400;
+  DELETE FROM notificationSent;
+  DELETE FROM notificationSubscriber;
+  DELETE FROM telegramLinkToken;
+  DELETE FROM session;
+  DELETE FROM account;
+  DELETE FROM verification;
+  DELETE FROM user;
+  DELETE FROM signups;
+  DELETE FROM flatUrlJob WHERE status = 'pending';
+  VACUUM;
+`);
+const row = db.query("SELECT count(*) AS c FROM flat WHERE deleted IS NULL AND ignored = 0 AND addressId IS NOT NULL").get();
+console.log(row?.c ?? 0);
+db.close();
+EOF
+)
+  echo "copied DB from $main_checkout ($visible_count visible flats)"
 fi
 echo "setup done; start with: bun dev"
