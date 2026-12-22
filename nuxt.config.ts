@@ -82,7 +82,7 @@ export default defineNuxtConfig({
         preconnect: true,
         prefetch: true,
         preload: true,
-        families: { Poppins: [300, 400, 500, 600, 700] },
+        families: { Poppins: [300, 400, 500, 600, 700], Roboto: [700] },
         display: "swap",
       },
     ],
@@ -166,7 +166,6 @@ export default defineNuxtConfig({
         "drizzle-orm",
         "drizzle-orm/sqlite-core",
         "lottie-web/build/player/lottie_light", // CJS
-        "tailwindcss/resolveConfig", // CJS
         "vue-chartjs",
       ],
     },

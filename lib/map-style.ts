@@ -227,11 +227,7 @@ const layers: LayerSpecification[] = [
     type: "line",
     source: "ringbahn",
     layout: round,
-    paint: {
-      "line-color": color.ring,
-      "line-width": 3,
-      "line-opacity": 1,
-    },
+    paint: { "line-color": color.ring, "line-width": 3 },
   },
   {
     id: "label-road",

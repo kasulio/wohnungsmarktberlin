@@ -10,9 +10,7 @@
     }
   "
 >
-import "@fontsource/roboto/latin-700.css";
 import type { Map as MapLibreMap, Marker } from "maplibre-gl";
-import { formatPrimaryRent } from "~/utils/util";
 
 const props = defineProps<{
   gl: { map: MapLibreMap; Marker: typeof Marker };

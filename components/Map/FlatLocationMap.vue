@@ -2,13 +2,6 @@
 import { berlinCoordinates } from "~/data/coordinates";
 import type { ListingCardDetailProps } from "~/types/listing-flat";
 
-type MapFlat = ListingCardDetailProps & {
-  address: ListingCardDetailProps["address"] & {
-    latitude: number;
-    longitude: number;
-  };
-};
-
 const props = defineProps<{
   flats: ListingCardDetailProps[];
   selectedId: string | null;
@@ -18,12 +11,7 @@ const emit = defineEmits<{
   select: [id: string];
 }>();
 
-const mapFlats = computed((): MapFlat[] =>
-  props.flats.filter(
-    (flat): flat is MapFlat =>
-      flat.address.latitude != null && flat.address.longitude != null,
-  ),
-);
+const mapFlats = computed(() => props.flats.filter(hasMapCoordinates));
 
 const selectedFlat = computed(
   () => mapFlats.value.find((f) => f.id === props.selectedId) ?? null,

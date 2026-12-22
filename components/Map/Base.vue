@@ -42,7 +42,6 @@ onMounted(async () => {
       minZoom: 5,
       maxZoom: 19,
       dragRotate: false,
-      pitchWithRotate: false,
       touchPitch: false,
       cooperativeGestures: props.cooperative,
       attributionControl: { compact: false },
@@ -81,6 +80,10 @@ onMounted(async () => {
     map.on("mousedown", () => (draggedSincePress = false));
     map.on("touchstart", () => (draggedSincePress = false));
     map.on("dragstart", () => (draggedSincePress = true));
+    map.on("click", ({ originalEvent }) => {
+      // Clicks on markers arrive here too.
+      if (originalEvent.target === map.getCanvas()) emit("mapClick");
+    });
     gl.value = { map: markRaw(map), Marker: library.Marker };
   } catch (error) {
     console.error(error);
@@ -108,12 +111,6 @@ function swallowClickAfterDrag(event: MouseEvent) {
   draggedSincePress = false;
   event.stopPropagation();
 }
-
-function onClick(event: MouseEvent) {
-  if (event.target instanceof Element && event.target.matches("canvas")) {
-    emit("mapClick");
-  }
-}
 </script>
 
 <template>
@@ -123,7 +120,6 @@ function onClick(event: MouseEvent) {
       ref="container"
       class="map isolate h-full w-full"
       @click.capture="swallowClickAfterDrag"
-      @click="onClick"
     />
     <p
       v-if="failed"

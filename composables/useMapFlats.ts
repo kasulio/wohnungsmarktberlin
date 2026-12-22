@@ -1,8 +1,5 @@
 import { berlinCoordinates } from "~/data/coordinates";
-import type {
-  ListingFlat,
-  ListingFlatWithCoordinates,
-} from "~/types/listing-flat";
+import type { ListingFlat } from "~/types/listing-flat";
 
 const TOOLTIP_OFFSET_X = 16;
 const TOOLTIP_OFFSET_Y = -16;
@@ -40,7 +37,7 @@ export function useMapFlats() {
   const isTouch = ref(false);
   const preselectReady = ref(false);
 
-  const mapFlats = computed((): ListingFlatWithCoordinates[] =>
+  const mapFlats = computed(() =>
     (flatsQuery.data.value?.data ?? []).filter(hasMapCoordinates),
   );
 
