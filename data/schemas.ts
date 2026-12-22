@@ -1,7 +1,8 @@
 import type { FetchOptions } from "~/lib/http";
+import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
-import { insertAddressSchema } from "./address";
+import { address } from "~/server/db/schema";
 import type { propertyManagements } from "./propertyManagements";
 
 export const mailingListSignUpSchema = z.object({
@@ -10,6 +11,8 @@ export const mailingListSignUpSchema = z.object({
   rooms: z.int(),
   price: z.int(),
 });
+
+export const insertAddressSchema = createInsertSchema(address);
 
 export const flatSchema = z.object({
   id: z.string(),

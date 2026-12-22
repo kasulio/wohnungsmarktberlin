@@ -82,7 +82,7 @@ export default defineNuxtConfig({
         preconnect: true,
         prefetch: true,
         preload: true,
-        families: { Poppins: [300, 400, 500, 600, 700] },
+        families: { Poppins: [300, 400, 500, 600, 700], Roboto: [700] },
         display: "swap",
       },
     ],
@@ -146,8 +146,6 @@ export default defineNuxtConfig({
   runtimeConfig: {
     public: {
       deploymentUrl,
-      googleMapsApiKey: env.NUXT_PUBLIC_GOOGLE_MAPS_API_KEY,
-      googleMapsId: env.NUXT_PUBLIC_GOOGLE_MAPS_MAP_ID,
       // Presence gates the "Notify me on Telegram" UI; not a secret.
       telegramBotUsername: env.TELEGRAM_BOT_USERNAME ?? "",
     },
@@ -168,9 +166,7 @@ export default defineNuxtConfig({
         "drizzle-orm",
         "drizzle-orm/sqlite-core",
         "lottie-web/build/player/lottie_light", // CJS
-        "tailwindcss/resolveConfig", // CJS
         "vue-chartjs",
-        "vue3-google-map", // CJS
       ],
     },
   },

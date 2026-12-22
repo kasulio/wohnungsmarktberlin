@@ -8,7 +8,7 @@ Map of where things live and how a listing moves through the system. Everything 
 | -------------------------------- | ------------------------------------------------------------------------------------ |
 | Add/fix a scraper                | `data/propertyManagements/` → copy existing PM file                                  |
 | Change listing display/filters   | `pages/overview.vue`, `components/Filters.vue`, `server/trpc/routers/flat.ts`        |
-| Change map behavior              | `pages/map.vue`, `composables/useMapFlats.ts`, `components/Map/`                     |
+| Change map behavior              | `pages/map.vue`, `composables/useMapFlats.ts`, `components/Map/`, `lib/map-style.ts` |
 | DB schema change                 | `server/db/schema.ts` → `bun db:generate`; migrations apply on server start          |
 | Admin scraper controls           | `pages/admin/dashboard.vue`, `server/trpc/routers/propertyManagement.ts`             |
 | Scheduled background work        | `server/tasks/`, cron config in `nuxt.config.ts`                                     |

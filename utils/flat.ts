@@ -1,9 +1,5 @@
 import { propertyManagementConfigs } from "~/data/propertyManagements/configs";
-import type {
-  ListingFlat,
-  ListingFlatImage,
-  ListingFlatWithCoordinates,
-} from "~/types/listing-flat";
+import type { ListingAddress, ListingFlatImage } from "~/types/listing-flat";
 
 export function getProviderName(
   propertyManagementId: string | null | undefined,
@@ -16,9 +12,9 @@ export function getProviderName(
   return pm?.name ?? null;
 }
 
-export function hasMapCoordinates(
-  flat: ListingFlat,
-): flat is ListingFlatWithCoordinates {
+export function hasMapCoordinates<T extends { address: ListingAddress }>(
+  flat: T,
+): flat is T & { address: { latitude: number; longitude: number } } {
   const { latitude, longitude } = flat.address;
   return latitude != null && longitude != null;
 }
