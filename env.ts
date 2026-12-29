@@ -3,7 +3,6 @@ import { z } from "zod";
 
 export const env = createEnv({
   server: {
-    GOOGLE_MAPS_API_KEY: z.string().min(1),
     LOCAL_SQLITE_PATH: z.string().min(1),
     BETTER_AUTH_SECRET: z.string().min(32),
     DEPLOYMENT_URL: z
@@ -50,9 +49,5 @@ export const env = createEnv({
         if (!Number.isFinite(n) || n < 1) return 40;
         return Math.min(500, n);
       }),
-  },
-  client: {
-    NUXT_PUBLIC_GOOGLE_MAPS_API_KEY: z.string().min(1),
-    NUXT_PUBLIC_GOOGLE_MAPS_MAP_ID: z.string().min(1),
   },
 });

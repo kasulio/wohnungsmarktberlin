@@ -7,9 +7,6 @@ on:
   workflow_dispatch:
 
 env:
-  GOOGLE_MAPS_API_KEY: ci-placeholder
-  NUXT_PUBLIC_GOOGLE_MAPS_API_KEY: ci-placeholder
-  NUXT_PUBLIC_GOOGLE_MAPS_MAP_ID: ci-placeholder
   LOCAL_SQLITE_PATH: ./server/db/sqlite.db
   BETTER_AUTH_SECRET: ci-placeholder-not-a-secret-0123456789abcdef
 

@@ -1,8 +1,5 @@
 import { berlinCoordinates } from "~/data/coordinates";
-import type {
-  ListingFlat,
-  ListingFlatWithCoordinates,
-} from "~/types/listing-flat";
+import type { ListingFlat } from "~/types/listing-flat";
 
 const TOOLTIP_OFFSET_X = 16;
 const TOOLTIP_OFFSET_Y = -16;
@@ -36,11 +33,11 @@ export function useMapFlats() {
   const tooltipPos = ref({ x: 0, y: 0 });
   const mapContainer = ref<HTMLElement | null>(null);
   const mapCenter = ref(berlinCoordinates);
-  const mapZoom = ref(11);
+  const mapZoom = ref(10);
   const isTouch = ref(false);
   const preselectReady = ref(false);
 
-  const mapFlats = computed((): ListingFlatWithCoordinates[] =>
+  const mapFlats = computed(() =>
     (flatsQuery.data.value?.data ?? []).filter(hasMapCoordinates),
   );
 
@@ -66,7 +63,7 @@ export function useMapFlats() {
     const { latitude, longitude } = flat.address ?? {};
     if (latitude != null && longitude != null) {
       mapCenter.value = { lat: latitude, lng: longitude };
-      mapZoom.value = 15;
+      mapZoom.value = 14;
     }
   }
 

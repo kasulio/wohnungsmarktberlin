@@ -5,31 +5,19 @@ import {
   MAP_PREVIEW_CENTER,
   MAP_PREVIEW_PIXEL_SIZE,
   MAP_PREVIEW_SCALE,
-  buildBaseMapUrl,
+  baseMapImagePath,
   buildMarkerOverlays,
   composeMapPreview,
   latLngToMapPixel,
 } from "./updateMapPreview";
 
-describe("buildBaseMapUrl", () => {
-  test("builds a short static map URL with no markers parameter", () => {
-    const url = buildBaseMapUrl({
-      mapId: "test-map-id",
-      apiKey: "test-api-key",
-    });
-
-    expect(url.origin + url.pathname).toBe(
-      "https://maps.googleapis.com/maps/api/staticmap",
-    );
-    expect(url.searchParams.get("markers")).toBeNull();
-    expect(url.searchParams.get("center")).toBe(
-      `${MAP_PREVIEW_CENTER.lat},${MAP_PREVIEW_CENTER.lng}`,
-    );
-    expect(url.searchParams.get("size")).toBe("640x640");
-    expect(url.searchParams.get("scale")).toBe("2");
-    expect(url.searchParams.get("map_id")).toBe("test-map-id");
-    expect(url.searchParams.get("key")).toBe("test-api-key");
-    expect(url.toString().length).toBeLessThan(300);
+describe("base map image", () => {
+  test("has the size the marker projection assumes", async () => {
+    const { width, height } = await sharp(baseMapImagePath).metadata();
+    expect([width, height]).toEqual([
+      MAP_PREVIEW_PIXEL_SIZE,
+      MAP_PREVIEW_PIXEL_SIZE,
+    ]);
   });
 });
 
@@ -154,7 +142,7 @@ describe("composeMapPreview", () => {
     expect(r).toBeGreaterThan(g + 30);
     expect(b).toBeGreaterThan(g + 30);
 
-    // Test 1,200 unique points across Berlin (far beyond Google's 16KB URL limit)
+    // Test 1,200 unique points across Berlin
     const manyPoints = Array.from({ length: 1200 }, (_, i) => ({
       latitude: 52.42 + (i % 40) * 0.005,
       longitude: 13.2 + Math.floor(i / 40) * 0.012,

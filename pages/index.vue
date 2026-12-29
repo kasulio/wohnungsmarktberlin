@@ -128,6 +128,11 @@ useHead({
         format="webp"
       />
       <IconZoomIn class="absolute right-4 top-4" />
+      <span
+        class="absolute bottom-3 right-4 rounded bg-white/80 px-1.5 text-[10px] leading-4 text-main"
+      >
+        OpenFreeMap © OpenMapTiles © OpenStreetMap
+      </span>
     </NuxtLink>
 
     <div

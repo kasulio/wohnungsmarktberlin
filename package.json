@@ -22,7 +22,6 @@
     "lint": "eslint ."
   },
   "dependencies": {
-    "@googlemaps/google-maps-services-js": "^3.4.2",
     "@nuxt/image": "^2.2.1",
     "@t3-oss/env-nuxt": "^0.13.11",
     "@trpc/client": "^10.45.0",
@@ -34,11 +33,11 @@
     "effect": "4.1.4",
     "grammy": "^1.46.0",
     "lottie-web": "^5.13.0",
+    "maplibre-gl": "6.23.1",
     "node-html-parser": "^7.1.0",
     "sharp": "0.35.5",
     "trpc-nuxt": "^0.10.17",
     "vue-chartjs": "^5.3.7",
-    "vue3-google-map": "^0.27.2",
     "zod": "^4.6.7"
   },
   "devDependencies": {

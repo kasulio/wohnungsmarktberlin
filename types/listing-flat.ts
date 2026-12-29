@@ -7,10 +7,6 @@ type RouterOutputs = inferRouterOutputs<AppRouter>;
 /** Canonical shape for `flat.getAll` listings (map, overview, favorites). */
 export type ListingFlat = RouterOutputs["flat"]["getAll"]["data"][number];
 
-export type ListingFlatWithCoordinates = ListingFlat & {
-  address: ListingFlat["address"] & { latitude: number; longitude: number };
-};
-
 export type ListingFlatImage = Pick<ListingFlat, "id" | "hasImage">;
 
 export type ListingAddress = Pick<
