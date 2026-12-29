@@ -61,7 +61,7 @@ function extractDataFromHtml(html: string, href: string): ScrapedFlat {
   const root = parse(html);
 
   // Extract basic information
-  const title = root.querySelector("h1")?.text.trim() ?? "";
+  const title = root.querySelector(".field--name-title")?.text.trim() ?? "";
 
   // Extract pricing information
   const warmRent = extractNumber(root, "warmmiete");
@@ -74,8 +74,10 @@ function extractDataFromHtml(html: string, href: string): ScrapedFlat {
   const address = extractAddress(root);
 
   // Extract images
-  const images = Array.from(root.querySelectorAll(".slick-wrapper img"))
-    .map((img) => img.getAttribute("data-lazy"))
+  const images = Array.from(
+    root.querySelectorAll(".field--name-field-images img"),
+  )
+    .map((img) => img.getAttribute("src"))
     .filter((src): src is string => {
       if (!src) return false;
       if (src.includes("logo") || src.includes("icon")) return false;
