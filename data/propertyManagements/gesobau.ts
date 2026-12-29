@@ -93,10 +93,10 @@ function getDetail(root: HTMLElement, label: string): string | undefined {
   return undefined;
 }
 
-/** Observed values: "EG", "1", "6". */
+/** Observed values: "EG", "1", "6", and "999" as a placeholder on an attic flat. */
 function parseFloor(text: string | undefined): number | undefined {
   if (!text) return undefined;
   if (text.toUpperCase() === "EG") return 0;
   const floor = parseInt(text, 10);
-  return Number.isFinite(floor) ? floor : undefined;
+  return Number.isFinite(floor) && floor !== 999 ? floor : undefined;
 }

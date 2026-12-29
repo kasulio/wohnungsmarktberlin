@@ -174,9 +174,14 @@ async function runCanary(): Promise<ScraperReport[]> {
         }
       }
 
-      if (report.passed < FLATS_PER_SCRAPER) {
+      // Small companies may list a single flat; at least one must still pass.
+      const requiredPasses = Math.max(
+        1,
+        Math.min(FLATS_PER_SCRAPER, report.checked),
+      );
+      if (report.passed < requiredPasses) {
         report.failures.push({
-          message: `${scraper.slug}: only passed ${report.passed}/${FLATS_PER_SCRAPER} after ${attempts} attempt(s)`,
+          message: `${scraper.slug}: only passed ${report.passed}/${requiredPasses} after ${attempts} attempt(s)`,
         });
       }
 

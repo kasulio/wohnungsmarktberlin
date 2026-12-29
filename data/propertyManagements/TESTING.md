@@ -14,7 +14,7 @@ Each scraper has checked-in HTML fixtures in `data/fixtures/` with expected fiel
 
 ## Canary (`bun scrape:canary [--only <slug>[,<slug>]]`)
 
-Hits live websites, extracts two listings per scraper, validates shape. Pass `--only` while working on one scraper so the other sites are left alone. Does not produce fixtures.
+Hits live websites, extracts two listings per scraper (one if the company lists only one), validates shape. Pass `--only` while working on one scraper so the other sites are left alone. Does not produce fixtures.
 
 On failure, the HTML is saved to `data/canary-failures/` (gitignored) so you can inspect what broke.
 

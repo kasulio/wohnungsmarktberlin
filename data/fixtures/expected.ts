@@ -115,15 +115,15 @@ export const expectedMissingRoomsArea: Record<string, ExpectedFlat> = {
 export const expectedValues: Record<string, ExpectedFlat> = {
   "berlinovo--standard-listing.html": {
     slug: "berlinovo",
-    title: "2 Zimmer, H1.02.13",
-    coldRentPrice: 532.84,
-    warmRentPrice: 741.79,
-    roomCount: 2,
-    usableArea: 37.87,
-    addressText: "Dröpkeweg 11, 12349 Berlin",
+    title: "Großzügige 3-Zimmerwohnung in der Semmelweisstraße 19, 2. OG re",
+    coldRentPrice: 763,
+    warmRentPrice: 928,
+    roomCount: 3,
+    usableArea: 75,
+    addressText: "Semmelweisstraße 19, 12524 Berlin",
     floor: 2,
     imageUrl:
-      "https://www.berlinovo.de/sites/default/files/styles/object_details_main/public/images/wohnungen/berlinovo_bb04be35-b0ab-426e-82c1-72d1adfd3a9d.jpg?itok=0Fi4R6s6",
+      "https://www.berlinovo.de/sites/default/files/styles/object_details_main/public/images/wohnungen/berlinovo_0155e807-fd3a-4804-b34b-17b96babfd89.jpg?itok=VBKmrwwT",
   },
   "degewo--standard-listing.html": {
     slug: "degewo",
