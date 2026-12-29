@@ -1,13 +1,10 @@
 import {
+  ensureMapPreview,
   mapPreviewImagePath,
-  updateMapPreview,
 } from "~/server/updateMapPreview";
 
-if (!(await Bun.file(mapPreviewImagePath).exists())) {
-  await updateMapPreview();
-}
-
 export default defineEventHandler(async (e) => {
+  await ensureMapPreview();
   const content = Bun.file(mapPreviewImagePath);
   setResponseHeaders(e, {
     "Cache-Control": "public, max-age=14400, s-maxage=14400",

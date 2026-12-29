@@ -8,6 +8,7 @@ import { publishableFlatFilter } from "~/lib/flat-publishability";
 import { db } from "~/server/db/client";
 import { address as addressTable, flat as flatTable } from "~/server/db/schema";
 import { env } from "~/env";
+import { createCoalescedRunner } from "~/server/lib/single-flight";
 import { hashString } from "~/server/util";
 
 // Avoid retaining libvips operation cache between 15m runs; cap threads to 2.
@@ -357,4 +358,16 @@ export async function updateMapPreview() {
   });
 
   return true;
+}
+
+const generateMissingMapPreview = createCoalescedRunner(updateMapPreview);
+
+/**
+ * Call this inside a request handler, not at module top level: the dev server
+ * bundles all routes into one module, so a failing top-level await there breaks
+ * every route.
+ */
+export async function ensureMapPreview() {
+  if (await Bun.file(mapPreviewImagePath).exists()) return;
+  await generateMissingMapPreview();
 }
