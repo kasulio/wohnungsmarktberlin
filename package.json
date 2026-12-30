@@ -22,7 +22,6 @@
     "lint": "eslint ."
   },
   "dependencies": {
-    "@googlemaps/google-maps-services-js": "^3.4.2",
     "@nuxt/image": "^2.2.1",
     "@t3-oss/env-nuxt": "^0.13.11",
     "@trpc/client": "^10.45.0",
@@ -34,7 +33,7 @@
     "effect": "4.1.4",
     "grammy": "^1.46.0",
     "lottie-web": "^5.13.0",
-    "node-html-parser": "^7.1.0",
+    "node-html-parser": "^9.0.23",
     "sharp": "0.35.5",
     "trpc-nuxt": "^0.10.17",
     "vue-chartjs": "^5.3.7",
